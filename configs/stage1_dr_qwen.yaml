@@ -1,0 +1,100 @@
+﻿model:
+  model_name_or_path: "/data2/sqw/Projects/qwen3.5/Qwen3.5-0.8B"
+  prompt_template: "Assess the diabetic retinopathy grade for this fundus image. Output a class from 0 to 4."
+  num_classes: 5
+  image_size: 1024
+  dropout: 0.1
+  trust_remote_code: true
+  attn_implementation: "sdpa"
+  stage: 1
+  stage1_lora_targets:
+    - "visual.merger.linear_fc1"
+    - "visual.merger.linear_fc2"
+    - "linear_attn.in_proj_qkv"
+    - "linear_attn.out_proj"
+    - "self_attn.q_proj"
+    - "self_attn.k_proj"
+    - "self_attn.v_proj"
+    - "self_attn.o_proj"
+    - "mlp.gate_proj"
+    - "mlp.up_proj"
+    - "mlp.down_proj"
+  stage2_lora_targets:
+    - "visual.merger.linear_fc1"
+    - "visual.merger.linear_fc2"
+    - "linear_attn.in_proj_qkv"
+    - "linear_attn.out_proj"
+    - "self_attn.q_proj"
+    - "self_attn.k_proj"
+    - "self_attn.v_proj"
+    - "self_attn.o_proj"
+    - "mlp.gate_proj"
+    - "mlp.up_proj"
+    - "mlp.down_proj"
+    - "visual.blocks.8.attn.qkv"
+    - "visual.blocks.8.attn.proj"
+    - "visual.blocks.8.mlp.linear_fc1"
+    - "visual.blocks.8.mlp.linear_fc2"
+    - "visual.blocks.9.attn.qkv"
+    - "visual.blocks.9.attn.proj"
+    - "visual.blocks.9.mlp.linear_fc1"
+    - "visual.blocks.9.mlp.linear_fc2"
+    - "visual.blocks.10.attn.qkv"
+    - "visual.blocks.10.attn.proj"
+    - "visual.blocks.10.mlp.linear_fc1"
+    - "visual.blocks.10.mlp.linear_fc2"
+    - "visual.blocks.11.attn.qkv"
+    - "visual.blocks.11.attn.proj"
+    - "visual.blocks.11.mlp.linear_fc1"
+    - "visual.blocks.11.mlp.linear_fc2"
+  lora:
+    r: 16
+    alpha: 32
+    dropout: 0.05
+    bias: "none"
+
+data:
+  train_manifest: "/data2/sqw/VisualSearch/imgdata/diabetic-retinopathy-detection/trainLabels.csv"
+  val_manifest: "/data2/sqw/VisualSearch/imgdata/diabetic-retinopathy-detection/valLabels.csv"
+  test_manifest: "/data2/sqw/VisualSearch/imgdata/diabetic-retinopathy-detection/testSplitLabels.csv"
+  image_root: "/data2/sqw/VisualSearch/imgdata/diabetic-retinopathy-detection/images"
+  image_column: "image"
+  label_column: "level"
+  num_workers: 4
+  ce_weight_mode: "effective_num"
+  effective_num_beta: 0.9999
+  use_weighted_sampler: true
+  crop_black_border: true
+  train_horizontal_flip_prob: 0.5
+  train_rotation_degrees: 7.0
+  train_brightness_jitter: 0.08
+  train_contrast_jitter: 0.08
+
+train:
+  output_dir: "outputs/stage1"
+  seed: 42
+  epochs: 12
+  train_batch_size: 1
+  eval_batch_size: 1
+  gradient_accumulation_steps: 16
+  gradient_checkpointing: true
+  bf16: true
+  max_grad_norm: 1.0
+  head_lr: 0.001
+  lora_lr: 0.0002
+  weight_decay: 0.01
+  warmup_ratio: 0.05
+  log_every_n_steps: 10
+  eval_every_n_steps: 0
+  save_every_eval: true
+  early_stopping_patience: 4
+  metric_for_best_model: "qwk"
+  greater_is_better: true
+  tta_views: 2
+  ordinal_loss_weight: 0.5
+  dataloader_drop_last: false
+  resume_from_checkpoint: null
+
+eval:
+  split: "val"
+  tta_views: 2

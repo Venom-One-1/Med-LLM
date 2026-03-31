@@ -3,3 +3,7 @@
 *.safetensors
 __pycache__/
 *.log
+*.png
+*.jpeg
+*.jpg
+*.json

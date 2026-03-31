@@ -97,7 +97,7 @@ class DRDataset(Dataset[dict[str, Any]]):
         except Exception as e:
             print("An exception occured when opening", image_path)
         image = self.transform(image)
-        ordinal_target = [int(label >= threshold) for threshold in range(1, 5)]
+        ordinal_target = [int(label >= threshold) for threshold in range(1, 5)] # 构造ordinal target
         item = DatasetItem(
             image_path=image_path,
             label=label,
@@ -234,7 +234,7 @@ def validate_group_leakage(
 
 def _build_train_sampler(dataset: DRDataset, config: ExperimentConfig) -> Sampler[int] | None:
     if config.data.use_weighted_sampler:
-        weights = dataset.sample_weights(config.model.num_classes)
+        weights = dataset.sample_weights(config.model.num_classes) # [dataset_size], 权重采用 inverse class frequency
         if is_distributed():
             return DistributedWeightedSampler(weights=weights, seed=config.train.seed)
         return WeightedRandomSampler(weights=weights, num_samples=len(weights), replacement=True)
@@ -278,7 +278,7 @@ def build_dataloaders(config: ExperimentConfig, processor: Any) -> dict[str, Any
     )
     validate_group_leakage(train_dataset, val_dataset, config.data)
 
-    train_sampler = _build_train_sampler(train_dataset, config)
+    train_sampler = _build_train_sampler(train_dataset, config) # trian_sampler的权重采用 inverse class frequency
     val_sampler = _build_eval_sampler(val_dataset)
     train_loader = DataLoader(
         train_dataset,
@@ -307,10 +307,10 @@ def build_dataloaders(config: ExperimentConfig, processor: Any) -> dict[str, Any
         "train_dataset": train_dataset,
         "val_dataset": val_dataset,
         "class_counts": train_dataset.class_counts(config.model.num_classes),
-        "class_weights": build_class_weights(
+        "class_weights": build_class_weights( # 损失函数的类别权重使用'effective_num'方法
             class_counts=train_dataset.class_counts(config.model.num_classes),
-            mode=config.data.ce_weight_mode,
-            effective_num_beta=config.data.effective_num_beta,
+            mode=config.data.ce_weight_mode, # "effective_num"
+            effective_num_beta=config.data.effective_num_beta, # 0.9999
         ),
     }
 

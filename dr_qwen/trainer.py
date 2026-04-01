@@ -84,6 +84,10 @@ def _extract_metric(metrics: ClassificationMetrics, name: str) -> float:
     return float(value)
 
 
+def _should_resume_optimizer_scheduler(config: ExperimentConfig) -> bool:
+    return config.model.stage == 1
+
+
 def save_checkpoint(
     model: torch.nn.Module,
     optimizer: torch.optim.Optimizer,
@@ -258,11 +262,18 @@ def train(
     total_training_steps = total_steps_per_epoch * config.train.epochs
     scheduler = _build_scheduler(optimizer, config, total_training_steps)
 
-    if config.train.resume_from_checkpoint: # 从checkpoint继续训练, 可以在stage1_dr_qwen.yaml中配置
+    if config.train.resume_from_checkpoint: # continue from checkpoint, stated in stage1_dr_qwen.yaml
+        resume_optimizer_scheduler = _should_resume_optimizer_scheduler(config)
+        if is_main_process():
+            resume_mode = "model+optimizer+scheduler" if resume_optimizer_scheduler else "model-only"
+            print(
+                f"[resume] loading checkpoint from {config.train.resume_from_checkpoint} "
+                f"with mode={resume_mode}"
+            )
         load_checkpoint(
             model=model,
-            optimizer=optimizer,
-            scheduler=scheduler,
+            optimizer=optimizer if resume_optimizer_scheduler else None,
+            scheduler=scheduler if resume_optimizer_scheduler else None,
             checkpoint_path=config.train.resume_from_checkpoint,
             map_location="cpu",
             strict=False,

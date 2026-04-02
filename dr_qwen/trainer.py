@@ -13,9 +13,8 @@ from tqdm.auto import tqdm
 
 from .config import ExperimentConfig
 from .metrics import ClassificationMetrics
-from .metrics import compute_classification_metrics
+from .metrics import compute_classification_metrics_from_confusion_matrix
 from .runtime import barrier
-from .runtime import gather_object
 from .runtime import is_distributed
 from .runtime import is_main_process
 from .runtime import save_json
@@ -187,8 +186,7 @@ def evaluate(
     model.eval()
     total_loss = 0.0
     total_examples = 0
-    local_labels: list[int] = []
-    local_predictions: list[int] = []
+    local_confusion_matrix = torch.zeros((num_classes, num_classes), dtype=torch.float64, device=device)
 
     autocast_enabled = device.type == "cuda" and autocast_dtype is not None
 
@@ -203,14 +201,13 @@ def evaluate(
             labels = batch["labels"]
             ordinal_targets = batch["ordinal_targets"]
             with torch.autocast(device_type=device.type, dtype=autocast_dtype, enabled=autocast_enabled):
-                # Forward pass         
                 output = model(
                     **base_inputs,
                     labels=labels,
                     ordinal_targets=ordinal_targets,
                     class_weights=class_weights,
                 )
-            probs = output.probs # shape: (batch_size, num_classes), num_classes=5 for DR grading
+            probs = output.probs # shape: [batch_size, num_classes]
             if tta_views > 1:
                 for tta_batch in batch["tta_inputs"][: tta_views - 1]:
                     tta_inputs = {key: value for key, value in tta_batch.items() if torch.is_tensor(value)}
@@ -219,31 +216,25 @@ def evaluate(
                     probs = probs + tta_output.probs
                 probs = probs / tta_views
 
-            predictions = probs.argmax(dim=-1) # shape: (batch_size,), predicted class indices
+            predictions = probs.argmax(dim=-1) # shape: [batch_size]
             batch_size = labels.size(0)
             total_loss += float(output.loss.item()) * batch_size
             total_examples += batch_size
-            local_labels.extend(labels.detach().cpu().tolist())
-            local_predictions.extend(predictions.detach().cpu().tolist())
 
-    gathered_labels = []
-    gathered_predictions = []
-    for chunk in gather_object(local_labels):
-        gathered_labels.extend(chunk)
-    for chunk in gather_object(local_predictions):
-        gathered_predictions.extend(chunk)
+            # labels: [batch_size], predictions: [batch_size], num_classes: int
+            flat_indices = labels.to(torch.long) * num_classes + predictions.to(torch.long)
+            batch_confusion = torch.bincount(flat_indices, minlength=num_classes * num_classes)
+            local_confusion_matrix += batch_confusion.view(num_classes, num_classes).to(dtype=torch.float64)
 
     mean_loss = total_loss / max(total_examples, 1)
     if is_distributed():
-        # Gather loss and example counts from all processes
         loss_tensor = torch.tensor([total_loss, total_examples], dtype=torch.float64, device=device)
         torch.distributed.all_reduce(loss_tensor, op=torch.distributed.ReduceOp.SUM)
         mean_loss = float(loss_tensor[0].item() / max(loss_tensor[1].item(), 1.0))
+        torch.distributed.all_reduce(local_confusion_matrix, op=torch.distributed.ReduceOp.SUM)
 
-    metrics = compute_classification_metrics(
-        labels=gathered_labels,
-        predictions=gathered_predictions,
-        num_classes=num_classes,
+    metrics = compute_classification_metrics_from_confusion_matrix(
+        local_confusion_matrix.detach().cpu().numpy()
     )
     return metrics, mean_loss
 
